@@ -9,6 +9,7 @@ var bars := 3
 var lasers := 3
 var orbs := 0
 var safe_time := 0.0    # short shield after being hit
+var boost_time := 0.0   # flame shows while above zero
 var think_time := 0.0   # rivals only: delay between decisions
 var wobble := 0.0       # keeps rivals from lining up perfectly
 var texture: Texture2D
@@ -25,9 +26,12 @@ func take_hit() -> void:
 func _process(delta: float) -> void:
 	safe_time = maxf(safe_time - delta, 0.0)
 	modulate.a = 0.4 if safe_time > 0.0 else 1.0
+	boost_time = maxf(boost_time - delta, 0.0)
 	queue_redraw()
 
 func _draw() -> void:
+	if boost_time > 0.0:
+		draw_colored_polygon(PackedVector2Array([Vector2(-14, 30), Vector2(14, 30), Vector2(0, 80)]), Color.ORANGE)
 	if texture:
 		var s := 70.0 / maxf(texture.get_width(), texture.get_height())
 		var size := texture.get_size() * s

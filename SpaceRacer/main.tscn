@@ -1,6 +1,16 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bb14khp61yr3k"]
 
-[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Script" uid="uid://cvoap0x1tjonc" path="res://main.gd" id="1"]
+[ext_resource type="Texture2D" uid="uid://dcr57ixbwxmsc" path="res://assets/PNG/playerShip3_red.png" id="2_272bh"]
+[ext_resource type="Texture2D" uid="uid://gy17vtxwo1ds" path="res://assets/PNG/Enemies/enemyBlue4.png" id="3_5vw27"]
+[ext_resource type="Texture2D" uid="uid://drcch3a1j72u7" path="res://assets/PNG/Enemies/enemyRed1.png" id="4_kek77"]
+[ext_resource type="Texture2D" uid="uid://dffy1hhs4yw54" path="res://assets/PNG/Enemies/enemyBlack3.png" id="5_4c57u"]
+[ext_resource type="Texture2D" uid="uid://c6hsvn82y3q0h" path="res://assets/PNG/Meteors/meteorGrey_big3.png" id="6_efxa6"]
+[ext_resource type="Texture2D" uid="uid://c8b6ou803oori" path="res://assets/PNG/Power-ups/bolt_gold.png" id="7_dg77c"]
 
-[node name="Main" type="Node2D"]
+[node name="Main" type="Node2D" unique_id=1450987180]
 script = ExtResource("1")
+player_texture = ExtResource("2_272bh")
+rival_textures = Array[Texture2D]([ExtResource("3_5vw27"), ExtResource("4_kek77"), ExtResource("5_4c57u")])
+asteroid_texture = ExtResource("6_efxa6")
+bolt_texture = ExtResource("7_dg77c")

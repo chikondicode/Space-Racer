@@ -10,16 +10,17 @@ extends Node2D
 @export var laser_texture: Texture2D
 
 @export_group("Balance")
-@export var race_length := 90.0           # seconds
-@export var level_gap := 190.0            # screen distance between levels
+@export var race_length := 90.0           # seconds before the finish line appears
+@export var level_gap := 130.0            # screen distance between levels
 @export var rival_bolt_chance_early := 0.10
-@export var rival_bolt_chance_late := 0.35
+@export var rival_bolt_chance_late := 0.60
+@export var finish_speed := 150.0
 
 const LANES := 5
 const LANE_WIDTH := 120.0
 const LEFT := 60.0
 const PLAYER_Y := 520.0
-const MAX_LEVEL := 5           # 3 passes the pack; extra bolts keep you ahead
+const SLOTS := 3
 
 var player: Ship
 var ships: Array[Ship] = []
@@ -29,7 +30,10 @@ var asteroid_timer := 2.0
 var pickup_timer := 3.0
 var over := false
 var stars: Array[Vector2] = []
-var hud: Label
+var hud: Node2D
+var surge_timer := 6.0
+var finish_y := -40.0
+var finishers: Array[Ship] = []
 var message: Label
 
 func _ready() -> void:
@@ -42,11 +46,13 @@ func _ready() -> void:
 	for i in 3:
 		var tex: Texture2D = rival_textures[i] if i < rival_textures.size() else null
 		var rival := add_ship(false, lanes[i], 2, tex, colors[i])
-		rival.wobble = (i - 1) * 35.0
+		rival.wobble = [-20.0, 10.0, 20.0][i]
 		rival.position.y = target_y(rival)
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	hud = make_label(layer, Vector2(12, 8), 20)
+	hud = Node2D.new()
+	hud.draw.connect(draw_inventory)
+	layer.add_child(hud)
 	message = make_label(layer, Vector2(0, 300), 34)
 	message.size = Vector2(720, 100)
 	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -124,10 +130,12 @@ func _process(delta: float) -> void:
 	for i in stars.size():
 		stars[i].y = fmod(stars[i].y + 250 * delta, 800)
 	queue_redraw()
+	hud.queue_redraw()
 	if over:
 		return
 	time_left -= delta
 	spawn_things(delta)
+	surge_rivals(delta)
 	for ship in ships:
 		if ship.bars <= 0:
 			continue
@@ -136,15 +144,40 @@ func _process(delta: float) -> void:
 		ship.position.x = move_toward(ship.position.x, lane_x(ship.lane), 700 * delta)
 		ship.position.y = move_toward(ship.position.y, target_y(ship), 160 * delta)
 	check_hits()
-	update_hud()
 	if player.bars <= 0:
 		finish("Your ship was destroyed!")
 	elif time_left <= 0:
-		var place := 1
-		for s in ships:
-			if s != player and s.bars > 0 and s.level >= player.level:
-				place += 1
-		finish("You win!" if place == 1 else "You finished in place %d" % place)
+		check_finish_line(delta)
+
+# A lightning bolt moves a ship up one step. The leader can never be more than
+# one step ahead of the next ship, so anyone can fight back.
+func boost(ship: Ship) -> void:
+	var best_other := 0
+	for other in ships:
+		if other != ship and other.bars > 0:
+			best_other = maxi(best_other, other.level)
+	ship.level = maxi(ship.level, mini(ship.level + 1, best_other + 1))
+	ship.boost_time = 1.5
+
+# Every few seconds, a rival that has fallen behind you gets a surge.
+func surge_rivals(delta: float) -> void:
+	surge_timer -= delta
+	if surge_timer > 0:
+		return
+	surge_timer = randf_range(5.0, 8.0)
+	var trailing := ships.filter(func(s: Ship): return not s.is_player and s.bars > 0 and s.level < player.level)
+	if not trailing.is_empty():
+		boost(trailing.pick_random())
+
+# The line comes down from the top, so the ship in front crosses it first.
+func check_finish_line(delta: float) -> void:
+	finish_y += finish_speed * delta
+	for ship in ships:
+		if ship.bars > 0 and ship not in finishers and finish_y >= ship.position.y:
+			finishers.append(ship)
+			if ship == player:
+				var place := finishers.size()
+				finish("You win!" if place == 1 else "You finished in place %d" % place)
 
 func spawn_things(delta: float) -> void:
 	asteroid_timer -= delta
@@ -169,6 +202,13 @@ func think(ship: Ship, delta: float) -> void:
 			if gap > 0 and gap < 220:
 				var choices: Array = [ship.lane - 1, ship.lane + 1].filter(func(l): return l >= 0 and l < LANES)
 				ship.lane = choices.pick_random()
+				return
+	# chase lightning in a neighbouring lane
+	for item in items:
+		if is_instance_valid(item) and item.kind == "bolt" and item.position.y < ship.position.y:
+			var offset: float = item.position.x - lane_x(ship.lane)
+			if absf(offset) > 40 and absf(offset) < LANE_WIDTH * 1.5:
+				ship.lane += int(signf(offset))
 				return
 	# 2. sometimes shoot someone ahead in the same lane
 	for other in ships:
@@ -200,24 +240,38 @@ func collect_or_hit(ship: Ship, item: Item) -> bool:
 	match item.kind:
 		"bolt":
 			if not ship.is_player:
-				var chance := rival_bolt_chance_late if player.level >= MAX_LEVEL else rival_bolt_chance_early
+				var chance := rival_bolt_chance_late if ship.position.y > player.position.y else rival_bolt_chance_early
 				if randf() > chance:
 					item.owner_ship = ship  # this rival missed it, so it flies past
 					return false
-			ship.level = mini(ship.level + 1, MAX_LEVEL)
+			boost(ship)
 		"orb":
-			ship.orbs += 1
+			ship.orbs = mini(ship.orbs + 1, SLOTS)
 		_:
 			ship.take_hit()
 	return true
 
-func update_hud() -> void:
-	var status := "behind"
-	if player.level == 2:
-		status = "neck and neck"
-	elif player.level >= 3:
-		status = "in the lead"
-	hud.text = "Time %d   Life %d   Lasers %d   Orbs %d\nLightning %d, need 3 to pass (%s)" % [ceili(time_left), player.bars, player.lasers, player.orbs, player.level, status]
+# Small inventory at the top right: orbs above, lasers below.
+func draw_inventory() -> void:
+	for i in SLOTS:
+		draw_slot(Vector2(612 + i * 36, 10), orb_texture, Color.MEDIUM_PURPLE, i < player.orbs, false)
+		draw_slot(Vector2(612 + i * 36, 48), laser_texture, Color.RED, i < player.lasers, true)
+
+func draw_slot(pos: Vector2, tex: Texture2D, color: Color, filled: bool, is_laser: bool) -> void:
+	var box := Rect2(pos, Vector2(32, 32))
+	hud.draw_rect(box, Color(1, 1, 1, 0.08))
+	hud.draw_rect(box, Color(1, 1, 1, 0.3), false, 1.0)
+	var tint := Color.WHITE if filled else Color(0.3, 0.3, 0.3, 0.6)
+	var center := box.get_center()
+	if tex:
+		var size := tex.get_size() * (24.0 / maxf(tex.get_width(), tex.get_height()))
+		hud.draw_texture_rect(tex, Rect2(center - size / 2, size), false, tint)
+		return
+	var shade := color if filled else Color(0.35, 0.35, 0.35)
+	if is_laser:
+		hud.draw_rect(Rect2(center - Vector2(3, 11), Vector2(6, 22)), shade)
+	else:
+		hud.draw_circle(center, 10, shade)
 
 func finish(text: String) -> void:
 	over = true
@@ -230,3 +284,9 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, 720, 800), Color(0.03, 0.03, 0.1))
 	for star in stars:
 		draw_circle(star, 1.5, Color(1, 1, 1, 0.6))
+	if time_left <= 0:
+		# chequered finish line
+		for i in 36:
+			for row in 2:
+				var c := Color.WHITE if (i + row) % 2 == 0 else Color.BLACK
+				draw_rect(Rect2(i * 20, finish_y - 20 + row * 20, 20, 20), c)
